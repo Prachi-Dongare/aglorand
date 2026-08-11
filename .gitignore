@@ -4,3 +4,10 @@ __pycache__/
 .venv/
 venv/
 
+
+frontend/.env.local
+
+node_modules/
+frontend/node_modules/
+frontend/dist/
+backend/dist/
