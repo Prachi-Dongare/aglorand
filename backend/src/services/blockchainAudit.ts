@@ -1,7 +1,8 @@
-import { getRequestAuditData } from "./requestContext.js";
+import type { AuditRecord } from "../models/audit.js";
 
 const BLOCKCHAIN_API_URL =
-  process.env.BLOCKCHAIN_API_URL ?? "http://127.0.0.1:8000";
+  process.env.BLOCKCHAIN_API_URL ??
+  "http://127.0.0.1:8000";
 
 interface BlockchainAuditResponse {
   success: boolean;
@@ -11,15 +12,9 @@ interface BlockchainAuditResponse {
 }
 
 export async function recordBlockchainAudit(
+  audit: AuditRecord,
   paymentTxId: string,
 ): Promise<string | null> {
-  const audit = getRequestAuditData();
-
-  if (!audit) {
-    console.error("No request audit context found");
-    return null;
-  }
-
   const body = {
     request_id: audit.requestId,
     response_hash: audit.responseHash,
@@ -29,9 +24,13 @@ export async function recordBlockchainAudit(
     reason: audit.reason,
   };
 
+  console.log(
+    "Sending blockchain audit:",
+    JSON.stringify(body),
+  );
+
   try {
-    const response = 
-    await fetch(
+    const response = await fetch(
       `${BLOCKCHAIN_API_URL}/audit`,
       {
         method: "POST",
@@ -42,20 +41,37 @@ export async function recordBlockchainAudit(
       },
     );
 
-    if (!response.ok) {
-      const errorText = await response.text();
+    const responseText =
+      await response.text();
 
+    if (!response.ok) {
       console.error(
-        `Blockchain audit failed: ${response.status} ${errorText}`,
+        `Blockchain audit failed: ${response.status} ${responseText}`,
       );
 
       return null;
     }
 
-    const result =
-      (await response.json()) as BlockchainAuditResponse;
+    let result: BlockchainAuditResponse;
 
-    if (!result.success || !result.audit_txid) {
+    try {
+      result =
+        JSON.parse(
+          responseText,
+        ) as BlockchainAuditResponse;
+    } catch {
+      console.error(
+        "Blockchain audit returned invalid JSON:",
+        responseText,
+      );
+
+      return null;
+    }
+
+    if (
+      !result.success ||
+      !result.audit_txid
+    ) {
       console.error(
         "Blockchain audit did not return an audit transaction:",
         result.error ?? "Unknown error",
