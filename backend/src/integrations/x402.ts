@@ -3,153 +3,321 @@ import {
   x402ResourceServer,
 } from "@x402/core/server";
 
-import { ExactAvmScheme } from "@x402/avm/exact/server";
-import { ALGORAND_TESTNET_CAIP2 } from "@x402/avm";
-
-import { env } from "../config/env.js";
+import {
+  ExactAvmScheme,
+} from "@x402/avm/exact/server";
 
 import {
   recordBlockchainAudit,
 } from "../services/blockchainAudit.js";
 
 import {
+  getAuditRecord,
   updateAuditRecord,
 } from "../services/audit.js";
 
-import {
-  getRequestAuditData,
-} from "../services/requestContext.js";
+import { env } from "../config/env.js";
+
+/*
+ * ---------------------------------------------------
+ * ALGORAND TESTNET
+ * ---------------------------------------------------
+ *
+ * This MUST exactly match the network supported
+ * by the GoPlausible facilitator.
+ * ---------------------------------------------------
+ */
+
+const ALGORAND_TESTNET_NETWORK =
+  "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=";
+
+/*
+ * ---------------------------------------------------
+ * FACILITATOR CLIENT
+ * ---------------------------------------------------
+ */
 
 const facilitatorClient =
   new HTTPFacilitatorClient({
     url: env.facilitatorUrl,
   });
 
+/*
+ * ---------------------------------------------------
+ * X402 RESOURCE SERVER
+ * ---------------------------------------------------
+ */
+
 export const x402Server =
   new x402ResourceServer(
     facilitatorClient,
   )
+
+    /*
+     * -------------------------------------------------
+     * REGISTER ALGORAND TESTNET
+     * -------------------------------------------------
+     */
+
     .register(
-      ALGORAND_TESTNET_CAIP2,
+      ALGORAND_TESTNET_NETWORK,
       new ExactAvmScheme(),
     )
-    .onAfterSettle(async (context) => {
 
-      /*
-       * ---------------------------------------------------
-       * CHECK SETTLEMENT
-       * ---------------------------------------------------
-       */
+    /*
+     * -------------------------------------------------
+     * AFTER SETTLEMENT
+     * -------------------------------------------------
+     */
 
-      if (!context.result.success) {
-        console.error(
-          "x402 settlement failed:",
-          context.result.errorReason,
-          context.result.errorMessage,
-        );
+    .onAfterSettle(
+      async (context) => {
+        /*
+         * -----------------------------------------------
+         * 1. CHECK SETTLEMENT
+         * -----------------------------------------------
+         */
 
-        return;
-      }
+        if (!context.result.success) {
+          console.error(
+            "x402 settlement failed:",
+            context.result.errorReason,
+            context.result.errorMessage,
+          );
 
-      /*
-       * ---------------------------------------------------
-       * GET PAYMENT INFORMATION
-       * ---------------------------------------------------
-       */
+          return;
+        }
 
-      const paymentTxId =
-        context.result.transaction;
+        /*
+         * -----------------------------------------------
+         * 2. PAYMENT TRANSACTION
+         * -----------------------------------------------
+         */
 
-      const payer =
-        context.result.payer ?? "unknown";
+        const paymentTxId =
+          context.result.transaction;
 
-      console.log(
-        `x402 payment settled: ${paymentTxId}`,
-      );
+        if (!paymentTxId) {
+          console.error(
+            "Settlement succeeded but transaction ID is missing",
+          );
 
-      console.log(
-        `x402 payer: ${payer}`,
-      );
+          return;
+        }
 
-      /*
-       * ---------------------------------------------------
-       * GET REQUEST CONTEXT
-       * ---------------------------------------------------
-       */
+        /*
+         * -----------------------------------------------
+         * 3. PAYER
+         * -----------------------------------------------
+         */
 
-      const audit =
-        getRequestAuditData();
+        const payer =
+          context.result.payer;
 
-      if (!audit) {
-        console.error(
-          "No request audit context found after settlement",
-        );
+        if (!payer) {
+          console.error(
+            "Settlement succeeded but payer address is missing",
+          );
 
-        return;
-      }
+          return;
+        }
 
-      /*
-       * ---------------------------------------------------
-       * UPDATE PAYMENT INFORMATION
-       * ---------------------------------------------------
-       *
-       * We now know:
-       *
-       * paymentTxId = actual x402 transaction
-       * payer       = actual client wallet
-       */
-
-      updateAuditRecord(
-        audit.requestId,
-        {
-          wallet: payer,
-          paymentTxId,
-          status: "PAYMENT_COMPLETED",
-        },
-      );
-
-      /*
-       * ---------------------------------------------------
-       * CREATE BLOCKCHAIN AUDIT
-       * ---------------------------------------------------
-       */
-
-      const auditTxId =
-        await recordBlockchainAudit(
+        console.log(
+          "x402 payment settled:",
           paymentTxId,
         );
 
-      if (!auditTxId) {
-        console.error(
-          "Blockchain audit transaction was not created",
+        console.log(
+          "x402 payer:",
+          payer,
         );
 
-        return;
-      }
+        /*
+         * -----------------------------------------------
+         * 4. RESOURCE URL
+         * -----------------------------------------------
+         */
 
-      /*
-       * ---------------------------------------------------
-       * FINAL AUDIT RECORD
-       * ---------------------------------------------------
-       */
+        const resource =
+          context.paymentPayload.resource;
 
-      updateAuditRecord(
-        audit.requestId,
-        {
-          wallet: payer,
-          paymentTxId,
+        if (!resource?.url) {
+          console.error(
+            "x402 payment payload does not contain a resource URL",
+          );
+
+          return;
+        }
+
+        const resourceUrl =
+          resource.url;
+
+        console.log(
+          "x402 resource URL:",
+          resourceUrl,
+        );
+
+        /*
+         * -----------------------------------------------
+         * 5. EXTRACT REQUEST ID
+         * -----------------------------------------------
+         */
+
+        let requestId:
+          string | null = null;
+
+        try {
+          const url =
+            new URL(resourceUrl);
+
+          requestId =
+            url.searchParams.get(
+              "requestId",
+            );
+        } catch (error) {
+          console.error(
+            "Failed to parse x402 resource URL:",
+            error,
+          );
+
+          return;
+        }
+
+        if (!requestId) {
+          console.error(
+            "No requestId found in resource URL:",
+            resourceUrl,
+          );
+
+          return;
+        }
+
+        console.log(
+          "x402 request ID:",
+          requestId,
+        );
+
+        /*
+         * -----------------------------------------------
+         * 6. FIND AUDIT RECORD
+         * -----------------------------------------------
+         */
+
+        const audit =
+          getAuditRecord(requestId);
+
+        if (!audit) {
+          console.error(
+            `Audit record not found for request ${requestId}`,
+          );
+
+          return;
+        }
+
+        console.log(
+          `Audit record found: ${requestId}`,
+        );
+
+        /*
+         * -----------------------------------------------
+         * 7. PAYMENT COMPLETED
+         * -----------------------------------------------
+         */
+
+        updateAuditRecord(
+          requestId,
+          {
+            wallet: payer,
+
+            paymentTxId:
+              paymentTxId,
+
+            status:
+              "PAYMENT_COMPLETED",
+          },
+        );
+
+        console.log(
+          `Payment information updated: ${requestId}`,
+        );
+
+        /*
+         * -----------------------------------------------
+         * 8. BLOCKCHAIN AUDIT
+         * -----------------------------------------------
+         */
+
+        console.log(
+          "Creating blockchain audit...",
+        );
+
+        const auditTxId =
+          await recordBlockchainAudit(
+            audit,
+            paymentTxId,
+          );
+
+        /*
+         * -----------------------------------------------
+         * 9. CHECK BLOCKCHAIN RESULT
+         * -----------------------------------------------
+         *
+         * Your function returns:
+         *
+         * string | null
+         *
+         * Therefore check for null explicitly.
+         * -----------------------------------------------
+         */
+
+        if (auditTxId === null) {
+          console.error(
+            "Blockchain audit transaction was not created",
+          );
+
+          return;
+        }
+
+        console.log(
+          "Blockchain audit stored:",
           auditTxId,
-          status: "AUDIT_COMPLETE",
-        },
-      );
+        );
 
-      /*
-       * ---------------------------------------------------
-       * LOG FINAL RESULT
-       * ---------------------------------------------------
-       */
+        /*
+         * -----------------------------------------------
+         * 10. FINAL AUDIT RECORD
+         * -----------------------------------------------
+         */
 
-      console.log(
-        `TrustLedger audit transaction: ${auditTxId}`,
-      );
-    });
+        updateAuditRecord(
+          requestId,
+          {
+            wallet: payer,
+
+            paymentTxId:
+              paymentTxId,
+
+            auditTxId:
+              auditTxId,
+
+            status:
+              "AUDIT_COMPLETE",
+          },
+        );
+
+        /*
+         * -----------------------------------------------
+         * 11. FINAL LOG
+         * -----------------------------------------------
+         */
+
+        console.log(
+          "TrustLedger audit transaction:",
+          auditTxId,
+        );
+
+        console.log(
+          `Audit completed successfully: ${requestId}`,
+        );
+      },
+    );

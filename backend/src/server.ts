@@ -1,16 +1,34 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { paymentMiddleware } from "@x402/hono";
+import { cors } from "hono/cors";
+
+import {
+  paymentMiddleware,
+} from "@x402/hono";
 
 import { env } from "./config/env.js";
-import { paymentConfig } from "./config/payment.js";
-import { x402Server } from "./integrations/x402.js";
 
-import { hashResponse } from "./services/hashing.js";
+import {
+  paymentConfig,
+  getServicePrice,
+} from "./config/payment.js";
+
+import {
+  x402Server,
+} from "./integrations/x402.js";
+
+import {
+  evaluatePayment,
+} from "./services/decisionEngine.js";
+
+import {
+  hashResponse,
+} from "./services/hashing.js";
 
 import {
   createAuditRecord,
   getAuditRecord,
+  getAuditRecords,
 } from "./services/audit.js";
 
 import {
@@ -18,98 +36,336 @@ import {
   runWithRequestContext,
 } from "./services/requestContext.js";
 
+import {
+  executeX402Payment,
+} from "./services/x402Payment.js";
+
+/*
+ * ---------------------------------------------------
+ * APP
+ * ---------------------------------------------------
+ */
+
 const app = new Hono();
 
 /*
- * ---------------------------------------------------------
- * HEALTH CHECK
- * ---------------------------------------------------------
- */
-
-app.get("/health", (c) => {
-  return c.json({
-    status: "ok",
-    service: "TrustLedger AI",
-    timestamp: new Date().toISOString(),
-  });
-});
-
-/*
- * ---------------------------------------------------------
- * AUDIT LOOKUP
- * ---------------------------------------------------------
- *
- * Used after an x402 payment has settled.
- *
- * The POST /api/data response is created before settlement
- * finishes, so the final paymentTxId and auditTxId are
- * retrieved through this endpoint.
- */
-
-app.get("/api/audit/:requestId", (c) => {
-  const requestId = c.req.param("requestId");
-
-  const auditRecord = getAuditRecord(requestId);
-
-  if (!auditRecord) {
-    return c.json(
-      {
-        success: false,
-        error: "Audit record not found",
-        requestId,
-      },
-      404,
-    );
-  }
-
-  return c.json({
-    success: true,
-    audit: auditRecord,
-  });
-});
-
-/*
- * ---------------------------------------------------------
- * REQUEST AUDIT CONTEXT
- * ---------------------------------------------------------
- *
- * Create the request-specific context BEFORE x402
- * middleware runs.
- *
- * IMPORTANT:
- * paymentTxId and auditTxId are NOT stored here.
- *
- * They are only known after x402 settlement and therefore
- * belong to the AuditRecord.
- */
-
-app.use("*", async (c, next) => {
-  const auditContext = {
-    requestId: "",
-    wallet: "pending",
-    service: "TrustLedger AI API",
-    amount: "$0.01",
-    decision: "APPROVED" as const,
-    reason: "",
-    riskScore: 0,
-    confidence: 0,
-    responseHash: "",
-    timestamp: "",
-  };
-
-  return runWithRequestContext(
-    auditContext,
-    () => next(),
-  );
-});
-
-/*
- * ---------------------------------------------------------
- * x402 PAYMENT PROTECTION
- * ---------------------------------------------------------
+ * ---------------------------------------------------
+ * CORS
+ * ---------------------------------------------------
  */
 
 app.use(
+  "*",
+  cors({
+    origin: [
+      "http://localhost:5173",
+      "http://127.0.0.1:5173",
+    ],
+
+    allowMethods: [
+      "GET",
+      "POST",
+      "OPTIONS",
+    ],
+
+    allowHeaders: [
+      "Content-Type",
+    ],
+  }),
+);
+
+/*
+ * ---------------------------------------------------
+ * HEALTH
+ * ---------------------------------------------------
+ */
+
+app.get(
+  "/health",
+  (c) => {
+    return c.json({
+      status: "ok",
+      service: "TrustLedger AI",
+      timestamp:
+        new Date().toISOString(),
+    });
+  },
+);
+
+/*
+ * ---------------------------------------------------
+ * AUDIT LOOKUP
+ * ---------------------------------------------------
+ */
+
+app.get(
+  "/api/audit/:requestId",
+  (c) => {
+    const requestId =
+      c.req.param("requestId");
+
+    const auditRecord =
+      getAuditRecord(requestId);
+
+    if (!auditRecord) {
+      return c.json(
+        {
+          success: false,
+          error:
+            "Audit record not found",
+          requestId,
+        },
+        404,
+      );
+    }
+
+    return c.json({
+      success: true,
+      audit: auditRecord,
+    });
+  },
+);
+
+/*
+ * ---------------------------------------------------
+ * TRANSACTIONS LIST
+ * ---------------------------------------------------
+ */
+
+app.get(
+  "/api/transactions",
+  (c) => {
+    const records =
+      getAuditRecords();
+
+    return c.json({
+      success: true,
+      transactions: records,
+      count: records.length,
+    });
+  },
+);
+
+/*
+ * ---------------------------------------------------
+ * TRANSACTION DETAIL
+ * ---------------------------------------------------
+ */
+
+app.get(
+  "/api/transactions/:requestId",
+  (c) => {
+    const requestId =
+      c.req.param("requestId");
+
+    const record =
+      getAuditRecord(requestId);
+
+    if (!record) {
+      return c.json(
+        {
+          success: false,
+          error:
+            "Transaction not found",
+          requestId,
+        },
+        404,
+      );
+    }
+
+    return c.json({
+      success: true,
+      transaction: record,
+    });
+  },
+);
+
+/*
+ * ---------------------------------------------------
+ * DEMO PAYMENT BRIDGE
+ * ---------------------------------------------------
+ *
+ * The frontend calls this endpoint.
+ *
+ * The mnemonic NEVER goes to the frontend.
+ * ---------------------------------------------------
+ */
+
+app.post(
+  "/api/demo-payment",
+  async (c) => {
+    try {
+      const serviceId =
+        c.req.query("serviceId");
+
+      if (!serviceId) {
+        return c.json(
+          {
+            success: false,
+            error:
+              "serviceId is required",
+          },
+          400,
+        );
+      }
+
+      const result =
+        await executeX402Payment(
+          serviceId,
+        );
+
+      return c.json({
+        success: true,
+        status: result.status,
+        payer: result.payer,
+        serviceId,
+        response:
+          result.response,
+      });
+    } catch (error) {
+      console.error(
+        "Demo payment failed:",
+        error,
+      );
+
+      return c.json(
+        {
+          success: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Unknown payment error",
+        },
+        500,
+      );
+    }
+  },
+);
+
+/*
+ * ---------------------------------------------------
+ * AI TEST ENDPOINT
+ * ---------------------------------------------------
+ */
+
+app.post(
+  "/api/test-ai",
+  async (c) => {
+    try {
+      const result =
+        await evaluatePayment({
+          requestId:
+            crypto.randomUUID(),
+
+          amount: 0.02,
+
+          wallet:
+            "test-wallet",
+
+          receiver:
+            "TrustLedger AI API",
+
+          api:
+            "TrustLedger AI API",
+
+          transactionHistory: [],
+
+          walletAge: 365,
+        });
+
+      return c.json({
+        success: true,
+        ai: result,
+      });
+    } catch (error) {
+      console.error(
+        "AI test failed:",
+        error,
+      );
+
+      return c.json(
+        {
+          success: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Decision Engine request failed",
+        },
+        500,
+      );
+    }
+  },
+);
+
+/*
+ * ---------------------------------------------------
+ * REQUEST AUDIT CONTEXT
+ * ---------------------------------------------------
+ *
+ * This executes before the x402 middleware.
+ * ---------------------------------------------------
+ */
+
+app.use(
+  "*",
+  async (c, next) => {
+    const serviceId =
+      c.req.query("serviceId");
+
+    const auditContext = {
+      requestId: "",
+
+      wallet:
+        "pending",
+
+      service:
+        "TrustLedger AI API",
+
+      amount:
+        serviceId
+          ? getServicePrice(
+              serviceId,
+            )
+          : "$0.01",
+
+      decision:
+        "APPROVED" as const,
+
+      reason: "",
+
+      riskScore: 0,
+
+      confidence: 0,
+
+      responseHash: "",
+
+      timestamp: "",
+    };
+
+    return runWithRequestContext(
+      auditContext,
+      () => next(),
+    );
+  },
+);
+
+/*
+ * ---------------------------------------------------
+ * X402 PAYMENT PROTECTION
+ * ---------------------------------------------------
+ *
+ * THIS MUST NOT BE COMMENTED OUT.
+ *
+ * This middleware is what turns:
+ *
+ * POST /api/data
+ *
+ * into a paid x402 resource.
+ * ---------------------------------------------------
+ */
+
+app.use(
+  "*",
   paymentMiddleware(
     paymentConfig,
     x402Server,
@@ -117,164 +373,259 @@ app.use(
 );
 
 /*
- * ---------------------------------------------------------
- * PROTECTED API
- * ---------------------------------------------------------
+ * ---------------------------------------------------
+ * PROTECTED PAID API
+ * ---------------------------------------------------
  */
 
-app.post("/api/data", (c) => {
-  const requestId = crypto.randomUUID();
-  const timestamp = new Date().toISOString();
+app.post(
+  "/api/data",
+  async (c) => {
+    /*
+     * -------------------------------------------------
+     * REQUEST ID
+     * -------------------------------------------------
+     */
 
-  /*
-   * -------------------------------------------------------
-   * TEMPORARY AI DECISION
-   * -------------------------------------------------------
-   *
-   * This will later be replaced by the real TrustLedger
-   * AI Decision Engine.
-   */
+    const requestId =
+      c.req.query("requestId") ??
+      crypto.randomUUID();
 
-  const decision = "APPROVED" as const;
+    /*
+     * -------------------------------------------------
+     * TIMESTAMP
+     * -------------------------------------------------
+     */
 
-  const reason = "Normal Behaviour";
+    const timestamp =
+      new Date().toISOString();
 
-  const riskScore = 18;
+    /*
+     * -------------------------------------------------
+     * SERVICE ID
+     * -------------------------------------------------
+     */
 
-  const confidence = 95;
+    const serviceId =
+      c.req.query("serviceId") ??
+      "";
 
-  /*
-   * -------------------------------------------------------
-   * API RESPONSE
-   * -------------------------------------------------------
-   */
+    /*
+     * -------------------------------------------------
+     * SERVICE PRICE
+     * -------------------------------------------------
+     */
 
-  const response = {
-    message: "TrustLedger protected API response",
-    requestId,
-    decision,
-    reason,
-    riskScore,
-    confidence,
-    timestamp,
-  };
+    const servicePrice =
+      getServicePrice(
+        serviceId,
+      );
 
-  /*
-   * -------------------------------------------------------
-   * RESPONSE HASH
-   * -------------------------------------------------------
-   */
+    /*
+     * -------------------------------------------------
+     * AI DECISION ENGINE
+     * -------------------------------------------------
+     */
 
-  const responseHash = hashResponse(response);
+    const aiResult =
+      await evaluatePayment({
+        requestId,
 
-  /*
-   * -------------------------------------------------------
-   * REQUEST CONTEXT
-   * -------------------------------------------------------
-   */
+        amount:
+          Number.parseFloat(
+            servicePrice.replace(
+              "$",
+              "",
+            ),
+          ),
 
-  const auditContext = getRequestAuditData();
+        wallet:
+          "pending",
 
-  if (!auditContext) {
-    throw new Error(
-      "Request audit context is unavailable",
-    );
-  }
+        receiver:
+          "TrustLedger AI API",
 
-  /*
-   * Populate request context.
-   *
-   * DO NOT add paymentTxId or auditTxId here.
-   */
+        api:
+          "TrustLedger AI API",
 
-  auditContext.requestId = requestId;
+        transactionHistory: [],
 
-  auditContext.wallet = "pending";
+        walletAge: 0,
+      });
 
-  auditContext.service = "TrustLedger AI API";
+    /*
+     * -------------------------------------------------
+     * AI RESULT
+     * -------------------------------------------------
+     */
 
-  auditContext.amount = "$0.01";
+    const decision =
+      aiResult.decision;
 
-  auditContext.decision = decision;
+    const reason =
+      aiResult.reason;
 
-  auditContext.reason = reason;
+    const riskScore =
+      aiResult.riskScore;
 
-  auditContext.riskScore = riskScore;
+    const confidence =
+      aiResult.confidence;
 
-  auditContext.confidence = confidence;
+    /*
+     * -------------------------------------------------
+     * RESPONSE
+     * -------------------------------------------------
+     */
 
-  auditContext.responseHash = responseHash;
+    const response = {
+      message:
+        "TrustLedger protected API response",
 
-  auditContext.timestamp = timestamp;
+      requestId,
 
-  /*
-   * -------------------------------------------------------
-   * CREATE INITIAL AUDIT RECORD
-   * -------------------------------------------------------
-   *
-   * At this point payment has not necessarily finished
-   * settling yet.
-   *
-   * Therefore:
-   *
-   * paymentTxId = null
-   * auditTxId   = null
-   */
+      decision,
 
-  createAuditRecord({
-    requestId,
+      reason,
 
-    paymentTxId: null,
+      riskScore,
 
-    auditTxId: null,
+      confidence,
 
-    wallet: "pending",
+      timestamp,
+    };
 
-    service: "TrustLedger AI API",
+    /*
+     * -------------------------------------------------
+     * HASH RESPONSE
+     * -------------------------------------------------
+     */
 
-    amount: "$0.01",
+    const responseHash =
+      hashResponse(response);
 
-    decision,
+    /*
+     * -------------------------------------------------
+     * REQUEST CONTEXT
+     * -------------------------------------------------
+     */
 
-    reason,
+    const auditContext =
+      getRequestAuditData();
 
-    riskScore,
+    if (!auditContext) {
+      throw new Error(
+        "Request audit context is unavailable",
+      );
+    }
 
-    confidence,
+    /*
+     * -------------------------------------------------
+     * POPULATE AUDIT CONTEXT
+     * -------------------------------------------------
+     */
 
-    responseHash,
+    auditContext.requestId =
+      requestId;
 
-    timestamp,
+    auditContext.wallet =
+      "pending";
 
-    status: "HASH_CREATED",
-  });
+    auditContext.service =
+      "TrustLedger AI API";
 
-  /*
-   * -------------------------------------------------------
-   * RESPONSE
-   * -------------------------------------------------------
-   */
+    auditContext.amount =
+      servicePrice;
 
-  return c.json({
-    ...response,
+    auditContext.decision =
+      decision;
 
-    responseHash,
+    auditContext.reason =
+      reason;
 
-    auditStatus: "HASH_CREATED",
-  });
-});
+    auditContext.riskScore =
+      riskScore;
+
+    auditContext.confidence =
+      confidence;
+
+    auditContext.responseHash =
+      responseHash;
+
+    auditContext.timestamp =
+      timestamp;
+
+    /*
+     * -------------------------------------------------
+     * INITIAL AUDIT RECORD
+     * -------------------------------------------------
+     */
+
+    createAuditRecord({
+      requestId,
+
+      paymentTxId:
+        null,
+
+      auditTxId:
+        null,
+
+      wallet:
+        "pending",
+
+      service:
+        "TrustLedger AI API",
+
+      amount:
+        servicePrice,
+
+      decision,
+
+      reason,
+
+      riskScore,
+
+      confidence,
+
+      responseHash,
+
+      timestamp,
+
+      status:
+        "HASH_CREATED",
+    });
+
+    /*
+     * -------------------------------------------------
+     * FINAL API RESPONSE
+     * -------------------------------------------------
+     */
+
+    return c.json({
+      ...response,
+
+      responseHash,
+
+      auditStatus:
+        "HASH_CREATED",
+    });
+  },
+);
 
 /*
- * ---------------------------------------------------------
+ * ---------------------------------------------------
  * START SERVER
- * ---------------------------------------------------------
+ * ---------------------------------------------------
  */
 
 serve(
   {
-    fetch: app.fetch,
-    port: env.port,
+    fetch:
+      app.fetch,
+
+    port:
+      env.port,
   },
+
   () => {
     console.log(
       `TrustLedger AI backend running on port ${env.port}`,
