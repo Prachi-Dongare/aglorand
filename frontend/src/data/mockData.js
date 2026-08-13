@@ -5,68 +5,167 @@ export const services = [
     id: 'svc-market',
     name: 'Market Data API',
     provider: 'QuantFeed',
-    description: 'Real-time equities, FX and crypto pricing with millisecond latency.',
+    description:
+      'Real-time equities, FX and crypto pricing with millisecond latency.',
     price: 0.05,
     currency: 'USDC',
-    risk: 'LOW',
     category: 'Finance',
     calls: '18.2k',
   },
+
   {
     id: 'svc-weather',
     name: 'Premium Weather API',
     provider: 'AtmosCloud',
-    description: 'Hyperlocal forecasts and severe-weather alerts for autonomous logistics agents.',
+    description:
+      'Hyperlocal forecasts and severe-weather alerts for autonomous logistics agents.',
     price: 0.02,
     currency: 'USDC',
-    risk: 'LOW',
     category: 'Data',
     calls: '9.4k',
   },
+
   {
     id: 'svc-llm',
     name: 'Frontier LLM API',
     provider: 'NeuralArc',
-    description: 'Pay-per-token access to a frontier reasoning model for sub-agent delegation.',
+    description:
+      'Pay-per-token access to a frontier reasoning model for sub-agent delegation.',
     price: 0.18,
     currency: 'USDC',
-    risk: 'MEDIUM',
     category: 'AI / Compute',
     calls: '41.7k',
   },
+
   {
     id: 'svc-gpu',
     name: 'GPU Compute API',
     provider: 'Latticework',
-    description: 'On-demand H100 inference slices, billed per second of compute consumed.',
+    description:
+      'On-demand H100 inference slices, billed per second of compute consumed.',
     price: 0.74,
     currency: 'USDC',
-    risk: 'MEDIUM',
     category: 'AI / Compute',
     calls: '3.1k',
   },
+
   {
     id: 'svc-dataset',
     name: 'Dataset API',
     provider: 'OpenLedger Labs',
-    description: 'Licensed training datasets streamed on demand with per-row billing.',
+    description:
+      'Licensed training datasets streamed on demand with per-row billing.',
     price: 0.11,
     currency: 'USDC',
-    risk: 'LOW',
     category: 'Data',
     calls: '6.8k',
   },
+
   {
     id: 'svc-image',
     name: 'Image Generation API',
     provider: 'PixelForge',
-    description: 'Diffusion-based image generation for agent-driven creative pipelines.',
+    description:
+      'Diffusion-based image generation for agent-driven creative pipelines.',
     price: 0.09,
     currency: 'USDC',
-    risk: 'HIGH',
     category: 'AI / Compute',
     calls: '2.3k',
   },
+
+  {
+    id: 'svc-translation',
+    name: 'Translation API',
+    provider: 'LinguaCore',
+    description:
+      'Low-latency multilingual translation for autonomous AI agents.',
+    price: 0.03,
+    currency: 'USDC',
+    category: 'AI / Compute',
+    calls: '12.6k',
+  },
+
+  {
+    id: 'svc-identity',
+    name: 'Identity Verification API',
+    provider: 'VeriNode',
+    description:
+      'Machine-readable identity and document verification for agent workflows.',
+    price: 0.12,
+    currency: 'USDC',
+    category: 'Security',
+    calls: '5.7k',
+  },
+
+  {
+    id: 'svc-fraud',
+    name: 'Fraud Detection API',
+    provider: 'SentinelAI',
+    description:
+      'Transaction anomaly analysis for autonomous payment and commerce agents.',
+    price: 0.08,
+    currency: 'USDC',
+    category: 'Security',
+    calls: '7.9k',
+  },
+
+  {
+    id: 'svc-embedding',
+    name: 'Embedding API',
+    provider: 'VectorForge',
+    description:
+      'High-throughput text embeddings for semantic search and agent memory.',
+    price: 0.04,
+    currency: 'USDC',
+    category: 'AI / Compute',
+    calls: '23.4k',
+  },
+  {
+  id: 'svc-enterprise-gpu',
+  name: 'Enterprise GPU Batch API',
+  provider: 'QuantumCompute',
+  description:
+    'Large-scale GPU inference workloads for autonomous AI agents and batch processing.',
+  price: 75.00,
+  currency: 'USDC',
+  category: 'AI / Compute',
+  calls: '1.2k',
+},
+
+{
+  id: 'svc-premium-dataset',
+  name: 'Premium Enterprise Dataset API',
+  provider: 'DataVault AI',
+  description:
+    'High-value proprietary datasets for enterprise model training and research pipelines.',
+  price: 60.00,
+  currency: 'USDC',
+  category: 'Data',
+  calls: '890',
+},
+{
+  id: 'svc-enterprise-gpu',
+  name: 'Enterprise GPU Batch API',
+  provider: 'QuantumCompute',
+  description:
+    'Large-scale GPU inference workloads for autonomous AI agents and batch processing.',
+  price: 75.00,
+  currency: 'USDC',
+  category: 'AI / Compute',
+  calls: '1.2k',
+},
+
+{
+  id: 'svc-premium-dataset',
+  name: 'Premium Enterprise Dataset API',
+  provider: 'DataVault AI',
+  description:
+    'High-value proprietary datasets for enterprise model training and research pipelines.',
+  price: 60.00,
+  currency: 'USDC',
+  category: 'Data',
+  calls: '890',
+},
 ]
 
 export const transactions = [

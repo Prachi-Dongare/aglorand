@@ -50,23 +50,15 @@ export const USDC_ASSET_ID =
 const SERVICE_PRICES:
   Record<string, string> = {
 
-  "svc-market":
-    "$0.05",
+  "svc-market": "$0.05",
+  "svc-weather": "$0.02",
+  "svc-llm": "$0.18",
+  "svc-gpu": "$0.74",
+  "svc-dataset": "$0.11",
+  "svc-image": "$0.09",
 
-  "svc-weather":
-    "$0.02",
-
-  "svc-llm":
-    "$0.18",
-
-  "svc-gpu":
-    "$0.74",
-
-  "svc-dataset":
-    "$0.11",
-
-  "svc-image":
-    "$0.09",
+  "svc-enterprise-gpu": "$75.00",
+  "svc-premium-dataset": "$60.00",
 };
 
 

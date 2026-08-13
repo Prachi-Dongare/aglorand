@@ -152,9 +152,14 @@ export default function App() {
           {/* ---------------------------------------- */}
 
           <Route
-            path="/verification/:requestId"
-            element={<Verification />}
-          />
+  path="/verification"
+  element={<Verification />}
+/>
+
+<Route
+  path="/verification/:requestId"
+  element={<Verification />}
+/>
 
           {/* Risk Monitor */}
           <Route

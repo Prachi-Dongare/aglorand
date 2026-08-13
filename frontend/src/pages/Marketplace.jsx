@@ -19,7 +19,8 @@ export default function Marketplace() {
       const matchesCategory = category === 'All' || service.category === category
       const matchesQuery =
         !term ||
-        [service.name, service.provider, service.description, service.risk].some((value) => value.toLowerCase().includes(term))
+        [service.name, service.provider, service.description, service.category]
+          .some((value) => value.toLowerCase().includes(term))
       return matchesCategory && matchesQuery
     })
   }, [category, query])

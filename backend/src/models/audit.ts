@@ -1,6 +1,14 @@
 export type AuditDecision =
   | "APPROVED"
+  | "REVIEW"
   | "BLOCKED";
+
+
+export type ConfidenceLevel =
+  | "HIGH"
+  | "MEDIUM"
+  | "LOW";
+
 
 export type AuditStatus =
   | "PENDING"
@@ -8,6 +16,7 @@ export type AuditStatus =
   | "AI_DECISION_COMPLETE"
   | "HASH_CREATED"
   | "AUDIT_COMPLETE";
+
 
 export interface AuditRecord {
   requestId: string;
@@ -28,7 +37,7 @@ export interface AuditRecord {
 
   riskScore: number;
 
-  confidence: number;
+  confidence: ConfidenceLevel;
 
   responseHash: string | null;
 

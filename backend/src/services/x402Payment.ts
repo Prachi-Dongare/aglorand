@@ -191,6 +191,7 @@ export interface X402PaymentResult {
 
 export async function executeX402Payment(
   serviceId: string,
+  riskTest: "normal" | "block" = "normal",
 ): Promise<X402PaymentResult> {
   /*
    * -------------------------------------------------
@@ -198,23 +199,34 @@ export async function executeX402Payment(
    * -------------------------------------------------
    */
 
-  const requestId =
-    crypto.randomUUID();
+  const requestId = crypto.randomUUID();
 
   /*
    * -------------------------------------------------
    * PROTECTED API URL
    * -------------------------------------------------
+   *
+   * NORMAL:
+   *   /api/data?serviceId=svc-weather&requestId=...
+   *
+   * BLOCK TEST:
+   *   /api/data?serviceId=svc-weather&requestId=...&riskTest=block
+   *
+   * IMPORTANT:
+   * riskTest ONLY changes the data sent to the
+   * Decision Engine through the backend hook.
+   *
+   * It does NOT change the real x402 payment amount.
+   * -------------------------------------------------
    */
 
   const url =
     `http://127.0.0.1:4021/api/data` +
-    `?serviceId=${encodeURIComponent(
-      serviceId,
-    )}` +
-    `&requestId=${encodeURIComponent(
-      requestId,
-    )}`;
+    `?serviceId=${encodeURIComponent(serviceId)}` +
+    `&requestId=${encodeURIComponent(requestId)}` +
+    (riskTest === "block"
+      ? `&riskTest=block`
+      : "");
 
   console.log(
     "x402 requesting:",
@@ -227,8 +239,10 @@ export async function executeX402Payment(
    * -------------------------------------------------
    */
 
-  const response =
-    await fetchWithPayment(
+  let response: Response;
+
+  try {
+    response = await fetchWithPayment(
       url,
       {
         method: "POST",
@@ -239,6 +253,14 @@ export async function executeX402Payment(
         },
       },
     );
+  } catch (error) {
+    console.error(
+      "x402 request failed:",
+      error,
+    );
+
+    throw error;
+  }
 
   /*
    * -------------------------------------------------

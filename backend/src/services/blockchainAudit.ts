@@ -20,7 +20,7 @@ export async function recordBlockchainAudit(
     response_hash: audit.responseHash,
     payment_txid: paymentTxId,
     decision: audit.decision,
-    risk_score: audit.riskScore,
+    risk_score: Math.round(audit.riskScore),
     reason: audit.reason,
   };
 
