@@ -9,5 +9,8 @@ frontend/.env.local
 
 node_modules/
 frontend/node_modules/
+chatbot/node_modules/
 frontend/dist/
 backend/dist/
+chatbot/dist/
+*.mp4
